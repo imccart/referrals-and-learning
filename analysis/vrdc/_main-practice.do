@@ -3,11 +3,14 @@ capture log close
 local logdate = string( d(`c(current_date)'), "%dCYND" )
 
 ******************************************************************
-**	Title:		Analysis, practice as the unit of choice
+**	Title:		Analysis, practice as the unit of choice: data preparation,
+**			reduced form, and the myopic estimation
 **	Author:		Ian McCarthy
-**	Date Updated:	11/2/2026
+**	Date Updated:	12/4/2026
 **	Notes:		_main-surgeon.do with _unit-practice.do and the practice
-**			folders. A2, A4, O7, and S1-S7 describe surgeons and do not run.
+**			folders. A2 and A4 describe surgeons and do not run. Then
+**			analysis/vrdc/fwd-estimation.R with UNIT practice, then
+**			_outputs-practice.do.
 ******************************************************************
 
 set more off
@@ -34,18 +37,6 @@ global OUTSIDE_OPTION=0
 do "${CODE_FILES}A1_intermediate-data.do"
 do "${CODE_FILES}A3_rereferral.do"
 do "${CODE_FILES}A5_congestion-instrument.do"
-foreach model in Myopic FWD {
-	global MODEL_TYPE "`model'"
-	do "${CODE_FILES}A6_structural-estimation.do"
+do "${CODE_FILES}A6_structural-estimation.do"
 
-	** O: output, by model
-	do "${CODE_FILES}O1_coef-tables.do"
-	do "${CODE_FILES}O2_baseline.do"
-	do "${CODE_FILES}O3_model-diagnostics.do"
-	foreach cf in current full fullfam fullnofe {
-		global CF_NAME "`cf'"
-		do "${CODE_FILES}O4_counterfactuals.do"
-	}
-	do "${CODE_FILES}O5_counterfactuals-qualmax.do"
-	do "${CODE_FILES}O6_figures.do"
-}
+display as text "Next: analysis/vrdc/fwd-estimation.R in RStudio (UNIT practice), then _outputs-practice.do"

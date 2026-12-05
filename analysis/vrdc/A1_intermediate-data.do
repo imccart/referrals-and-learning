@@ -186,13 +186,13 @@ keep Practice_ID bene_hrr min_hrr_year hrr_patients_post hrr_patients_pre
 save temp_pcp_mover, replace
 
 
-** Recreate small version of final choice set data
-local step=0
+** The estimation data, one slim file per market (EstData_HRR`i') read by A5,
+** A6, S7, O2, and the forward-looking estimation in R, and their stack
+** (ChoiceEstData_Summary), appended once at the end
 forvalues i=1/457 {
 	capture confirm file "${DATA_FINAL}ChoiceData_HRR`i'.dta"
 	if _rc==0 {
-		local step=`step'+1
-		load_choice_data `i'
+		load_choice_data `i', extra(clm_drg_cd)
 		do "${CODE_FILES}_clean-analysis.do"
 
 		** prepare for cmclogit syntax
@@ -202,37 +202,27 @@ forvalues i=1/457 {
 			pcp_patients_run pcp_failures_run ///
 			spec_patients_run spec_failures_run ///
 			spec_patients_tot spec_success_tot ///
-			diff_dist spec_qual prac_vi pair_new fmly_np_* Year admit
+			diff_dist spec_qual prac_vi pair_new fmly_np_* Year admit clm_drg_cd
 		gen hrr=`i'
 		egen rho=mean(spec_qual)
 		foreach eta in 1 5 {
 			gen m_git_eta`eta'=(rho*`eta' + pair_success_run)/(`eta' + pair_patients_run)
-			local beta=0.95
-			gen v_git_eta`eta' = m_git_eta`eta'*(1-m_git_eta`eta')/(`eta'+pair_patients_run+1)
-			gen s_git_eta`eta' = -(log(`beta')*(`eta'+pair_patients_run+1))^(-1)
-			gen psi_git_eta`eta'=sqrt(s_git_eta`eta'/2)
-			replace psi_git_eta`eta'=0.49 - 0.11*(1/sqrt(s_git_eta`eta')) if s_git_eta`eta'>0.2 & s_git_eta`eta' <=1
-			replace psi_git_eta`eta'=0.63 - 0.26*(1/sqrt(s_git_eta`eta')) if s_git_eta`eta'>1   & s_git_eta`eta'<=5
-			replace psi_git_eta`eta'=0.77 - 0.58*(1/sqrt(s_git_eta`eta')) if s_git_eta`eta'>5   & s_git_eta`eta'<=15
-			replace psi_git_eta`eta'=sqrt(2*log(s_git_eta`eta') - log(log(s_git_eta`eta')) - log(16*_pi)) if s_git_eta`eta'>15
-			gen gittins_eta`eta'=m_git_eta`eta' + sqrt(v_git_eta`eta')*psi_git_eta`eta'
 		}
 
 		gen fmly=log(1+pair_patients_run)
 		gen time_period=(Year>2015)
 		bys Specialist_ID time_period: egen tot_patients_time=sum(choice)
 		bys Specialist_ID: egen tot_patients=sum(choice)
-		
-				
-		save temp_est_data1, replace
-		if `step'==1 {
-			save temp_est_data, replace
-		}
-		else if `step'>1 {
-			use temp_est_data, clear
-			append using temp_est_data1
-			save temp_est_data, replace
-		}
+
+		save "${DATA_FINAL}EstData_HRR`i'.dta", replace
+	}
+}
+
+clear
+forvalues i=1/457 {
+	capture confirm file "${DATA_FINAL}EstData_HRR`i'.dta"
+	if _rc==0 {
+		append using "${DATA_FINAL}EstData_HRR`i'.dta"
 	}
 }
 save "${DATA_FINAL}ChoiceEstData_Summary.dta", replace

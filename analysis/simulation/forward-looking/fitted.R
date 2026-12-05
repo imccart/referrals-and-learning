@@ -1,0 +1,215 @@
+## Forward-looking estimator: the PCP's value function solved by fitted value
+## iteration. The value of a state with r referrals to go is the frozen-belief
+## value, exact, plus the value of learning, fitted by a network on features
+## of the state and on alpha, so that one solve serves every alpha the
+## profile likelihood tries. With a finite horizon, backward induction runs
+## over referrals to go on a sample of observed states, each assigned its own
+## alpha, with each step's fit supplying the successor values for the next.
+## With n_solve = Inf the problem is stationary (the paper's, beta = 0.95 for
+## ever): one network is refit from its own successor values until the
+## fitted learning value stops changing. Estimation profiles the conditional
+## logit over alpha with the fitted continuation as the offset.
+##
+## avail, where it appears, is a logical matrix marking the alternatives open
+## to each row (the data's choice sets differ across referrals); NULL means
+## every alternative. Unavailable alternatives have zero counts, drop out of
+## every log-sum, sum, and order statistic, and get no continuation value.
+
+## Beliefs and the frozen-belief value ------------------------------------
+
+beliefs <- function(n, k, rho, eta) {
+  m <- (rho * eta + k) / (eta + n)
+  list(m = m, v = m * (1 - m) / (eta + n + 1))
+}
+
+lse_rows <- function(V, avail = NULL) {
+  if (!is.null(avail)) V[!avail] <- -Inf
+  vmax <- do.call(pmax, as.data.frame(V))
+  vmax + log(rowSums(exp(V - vmax)))
+}
+
+## what the state is worth if beliefs never changed: the log-sum of alpha
+## times the belief means at each of the r referrals left (for ever when r is
+## Inf); alpha is one value per row
+frozen_value <- function(m, alpha, r, beta, avail = NULL) lse_rows(alpha * m, avail) * (1 - beta^r) / (1 - beta)
+
+## State features --------------------------------------------------------
+
+## summaries that do not depend on which surgeon holds which belief: the
+## top belief means and posterior variances, the counts behind them, their
+## sums, the number of untried and of available surgeons, and alpha. An order
+## statistic that does not exist (fewer available surgeons than its rank) is 0
+state_features <- function(m, n, v, alpha, avail = NULL) {
+  J <- ncol(m)
+  if (is.null(avail)) avail <- matrix(TRUE, nrow(m), J)
+  mo <- m
+  mo[!avail] <- -Inf
+  vo <- v
+  vo[!avail] <- -Inf
+  top <- max.col(mo, ties.method = "first")
+  finite0 <- function(x) ifelse(is.finite(x), x, 0)
+  cbind(alpha = alpha,
+        lse = lse_rows(alpha * m, avail),
+        untried = rowSums((n == 0) & avail),
+        n_avail = rowSums(avail),
+        m1 = rowMaxs(mo),
+        m2 = finite0(rowOrderStats(mo, which = max(J - 1, 1))),
+        m3 = finite0(rowOrderStats(mo, which = max(J - 2, 1))),
+        n_top = n[cbind(seq_len(nrow(n)), top)],
+        n_max = rowMaxs(n),
+        n_mean = rowSums(n) / rowSums(avail),
+        v1 = rowMaxs(vo),
+        v2 = finite0(rowOrderStats(vo, which = max(J - 1, 1))),
+        v_sum = rowSums(v * avail),
+        v_sq = rowSums(v^2 * avail),
+        m_sum = rowSums(m * avail),
+        m_sq = rowSums(m^2 * avail),
+        mv = rowSums(m * v * avail))
+}
+
+## Network -----------------------------------------------------------------
+
+## single hidden layer on standardized features; constant features dropped;
+## Wts warm-starts the weights from an earlier fit on the same features
+fit_net <- function(X, y, size = 16, decay = 1e-3, maxit = 200, Wts = NULL) {
+  keep <- colSds(X) > 0
+  X <- X[, keep, drop = FALSE]
+  mu <- colMeans(X)
+  s <- colSds(X)
+  y_mu <- mean(y)
+  y_s <- max(sd(y), 1e-8)
+  net <- if (is.null(Wts)) {
+    nnet(scale(X, mu, s), (y - y_mu) / y_s, size = size, linout = TRUE, decay = decay, maxit = maxit, trace = FALSE, MaxNWts = 10000)
+  } else {
+    nnet(scale(X, mu, s), (y - y_mu) / y_s, size = size, linout = TRUE, decay = decay, maxit = maxit, trace = FALSE, MaxNWts = 10000, Wts = Wts)
+  }
+  list(net = net, keep = keep, mu = mu, s = s, y_mu = y_mu, y_s = y_s,
+       rmse = sqrt(mean((as.vector(predict(net, scale(X, mu, s))) * y_s + y_mu - y)^2)), sd_y = sd(y))
+}
+
+## the learning part of the value; zero before any fit exists
+predict_net <- function(fit, X) {
+  if (is.null(fit)) return(rep(0, nrow(X)))
+  as.vector(predict(fit$net, scale(X[, fit$keep, drop = FALSE], fit$mu, fit$s))) * fit$y_s + fit$y_mu
+}
+
+## Continuation values ----------------------------------------------------
+
+## expected value at each available surgeon's successor state, success or
+## failure weighted by the belief, with r referrals to go after the referral:
+## the frozen part plus the fitted learning part, or zero when r is 0. All
+## successors of all rows are stacked into one matrix per outcome
+successor_ev <- function(n, k, alpha, rho, eta, beta, r, fit, avail = NULL) {
+  N <- nrow(n)
+  J <- ncol(n)
+  m <- beliefs(n, k, rho, eta)$m
+  if (r == 0) return(matrix(0, N, J))
+  rows <- rep(seq_len(N), times = J)
+  cols <- rep(seq_len(J), each = N)
+  if (!is.null(avail)) {
+    keep <- avail[cbind(rows, cols)]
+    rows <- rows[keep]
+    cols <- cols[keep]
+  }
+  at <- cbind(seq_along(rows), cols)
+  n1 <- n[rows, , drop = FALSE]
+  n1[at] <- n1[at] + 1L
+  k1 <- k[rows, , drop = FALSE]
+  a <- alpha[rows]
+  av <- if (is.null(avail)) NULL else avail[rows, , drop = FALSE]
+  value <- function(nn, kk) {
+    b <- beliefs(nn, kk, rho, eta)
+    frozen_value(b$m, a, r, beta, av) + predict_net(fit, state_features(b$m, nn, b$v, a, av))
+  }
+  Vf <- value(n1, k1)
+  k1[at] <- k1[at] + 1L
+  Vs <- value(n1, k1)
+  ev <- matrix(NA_real_, N, J)
+  ev[cbind(rows, cols)] <- m[cbind(rows, cols)] * Vs + (1 - m[cbind(rows, cols)]) * Vf
+  ev
+}
+
+## Solve -------------------------------------------------------------------
+
+## on the training states, each with its own alpha spread over the range the
+## profile will search. Finite horizon: backward induction, fits[[r]]
+## predicting the learning part with r referrals to go. Stationary (n_solve
+## Inf): one fit, refit from its own successor values, warm-started, until the
+## learning values change by less than tol of their spread or max_iter passes;
+## the training set then also holds one successor of each state (a random
+## available alternative and outcome), so the network is fit where the
+## recursion evaluates it, which keeps the iteration from drifting. rmse and
+## sd_L record each fit
+solve_fitted <- function(n, k, alpha_range, rho, eta, beta, n_solve, size = 16, avail = NULL, tol = 0.02, max_iter = 150) {
+  N <- nrow(n)
+  alpha <- alpha_range[1] + diff(alpha_range) * ((seq_len(N) * (sqrt(5) - 1) / 2) %% 1)
+  if (is.infinite(n_solve)) {
+    open <- if (is.null(avail)) matrix(TRUE, N, ncol(n)) else avail
+    at <- cbind(seq_len(N), max.col(matrix(runif(N * ncol(n)), N) * open, ties.method = "first"))
+    n1 <- n
+    n1[at] <- n1[at] + 1
+    k1 <- k
+    k1[at] <- k1[at] + rbinom(N, 1, beliefs(n, k, rho, eta)$m[at])
+    n <- rbind(n, n1)
+    k <- rbind(k, k1)
+    alpha <- c(alpha, alpha)
+    if (!is.null(avail)) avail <- rbind(avail, avail)
+  }
+  b <- beliefs(n, k, rho, eta)
+  X <- state_features(b$m, n, b$v, alpha, avail)
+  if (is.finite(n_solve)) {
+    fits <- vector("list", n_solve)
+    for (r in seq_len(n_solve)) {
+      ev <- successor_ev(n, k, alpha, rho, eta, beta, r - 1, if (r > 1) fits[[r - 1]] else NULL, avail)
+      L <- lse_rows(alpha * b$m + beta * ev, avail) - frozen_value(b$m, alpha, r, beta, avail)
+      fits[[r]] <- fit_net(X, L, size = size)
+    }
+    iterations <- n_solve
+    change <- NA_real_
+  } else {
+    fit <- NULL
+    L_old <- 0
+    for (iterations in seq_len(max_iter)) {
+      ev <- successor_ev(n, k, alpha, rho, eta, beta, Inf, fit, avail)
+      L <- lse_rows(alpha * b$m + beta * ev, avail) - frozen_value(b$m, alpha, Inf, beta, avail)
+      fit <- fit_net(X, L, size = size, Wts = if (is.null(fit)) NULL else fit$net$wts)
+      change <- max(abs(L - L_old)) / max(sd(L), 1e-8)
+      L_old <- L
+      if (change < tol) break
+    }
+    fits <- list(fit)
+  }
+  list(fits = fits, rho = rho, eta = eta, beta = beta, n_solve = n_solve, iterations = iterations, change = change,
+       converged = if (is.finite(n_solve)) NA else change < tol,
+       rmse = sapply(fits, `[[`, "rmse"), sd_L = sapply(fits, `[[`, "sd_y"))
+}
+
+## continuation value of each surgeon at each row at one alpha, by the row's
+## referrals to go (all rows at once when the problem is stationary), in
+## batches of rows so that the stacked successors stay small
+fitted_ev <- function(sol, n, k, t_made, alpha, avail = NULL, batch = 20000) {
+  R <- if (is.finite(sol$n_solve)) sol$n_solve - t_made - 1 else rep(Inf, nrow(n))
+  ev <- matrix(NA_real_, nrow(n), ncol(n))
+  for (r in unique(R)) {
+    rows <- which(R == r)
+    fit <- if (is.finite(r)) { if (r > 0) sol$fits[[r]] else NULL } else sol$fits[[1]]
+    for (chunk in split(rows, ceiling(seq_along(rows) / batch))) {
+      ev[chunk, ] <- successor_ev(n[chunk, , drop = FALSE], k[chunk, , drop = FALSE], rep(alpha, length(chunk)), sol$rho, sol$eta,
+                                  sol$beta, r, fit, if (is.null(avail)) NULL else avail[chunk, , drop = FALSE])
+    }
+  }
+  ev
+}
+
+## Estimator ---------------------------------------------------------------
+
+## one solve over the profile's alpha range on an evenly spaced sample of the
+## dataset's own rows, then the profile evaluates it at each alpha
+fit_fitted <- function(sim, alpha_grid, start, size = 16, n_train = 2000) {
+  rows <- round(seq(1, nrow(sim$n), length.out = min(n_train, nrow(sim$n))))
+  sol <- solve_fitted(sim$n[rows, , drop = FALSE], sim$k[rows, , drop = FALSE], range(alpha_grid),
+                      sim$rho, sim$eta, sim$beta, sim$n_solve, size, if (is.null(sim$avail)) NULL else sim$avail[rows, , drop = FALSE])
+  fit <- profile_alpha(sim, alpha_grid, start, function(alpha) lapply(alpha, function(a) fitted_ev(sol, sim$n, sim$k, sim$t_made, a, sim$avail)))
+  fit$sol <- sol
+  fit
+}

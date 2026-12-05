@@ -11,16 +11,12 @@ log using "${LOG_PATH}MNL_Distance_`logdate'.log", replace
 ******************************************************************
 
 forvalues i=1/457 {
-	capture confirm file "${DATA_FINAL}ChoiceData_HRR`i'.dta"
+	capture confirm file "${DATA_FINAL}EstData_HRR`i'.dta"
 	if _rc==0 {
 
-		load_choice_data `i'
-		do "${CODE_FILES}_clean-analysis.do"
-		
-		** prepare for cmclogit syntax
-		egen referral=group(bene_id admit)
-		keep Practice_ID Specialist_ID choice referral case_obs casevar common_ref prop_failures_run prop_patients_run bene_distance bene_spec_distance diff_dist Year
-		
+		use "${DATA_FINAL}EstData_HRR`i'.dta", clear
+		keep Practice_ID Specialist_ID choice referral case_obs casevar common_ref diff_dist Year
+
 		gen time_period=(Year>2015)
 		gen Spec_ID_t=string(Specialist_ID, "%10.0f")
 		replace Spec_ID_t=Spec_ID_t+"-a" if time_period==0

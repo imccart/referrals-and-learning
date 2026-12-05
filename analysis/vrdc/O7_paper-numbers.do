@@ -388,7 +388,8 @@ foreach model_type in Myopic FWD {
 
 ******************************************************************
 ** Vuong test, myopic against forward-looking, by HRR: each referral's difference in
-** the log-likelihood of the chosen surgeon, from the case files A6 writes per model
+** the log-likelihood of the chosen surgeon, from the case files A6 (myopic) and
+** fwd-estimation.R (forward-looking) write
 clear
 foreach eta in 1 5 {
 	forvalues i=1/457 {
@@ -420,11 +421,9 @@ foreach eta in 1 5 {
 	qui count if eta==`eta'
 	local n_v=r(N)
 	qui count if eta==`eta' & vuong>1.96
-	file write numfh "
-ewcommand{uongMyopic`w'}{`=string(100*r(N)/max(`n_v',1), "%4.1f")'}" _n
+	file write numfh "\newcommand{\vuongMyopic`w'}{`=string(100*r(N)/max(`n_v',1), "%4.1f")'}" _n
 	qui count if eta==`eta' & vuong<-1.96
-	file write numfh "
-ewcommand{uongFWD`w'}{`=string(100*r(N)/max(`n_v',1), "%4.1f")'}" _n
+	file write numfh "\newcommand{\vuongFWD`w'}{`=string(100*r(N)/max(`n_v',1), "%4.1f")'}" _n
 }
 
 file close numfh

@@ -26,8 +26,11 @@ results/csv/
 results/coeffs/**/*Spec_FEs*.csv
 results/coeffs/**/*FmlyCoeff*.csv
 
-# Simulation (local only, not for repo)
-analysis/simulation/
+# Simulations: the alpha-recovery Monte Carlo (appendix) and the
+# forward-looking estimator study are tracked; anything else there is not
+analysis/simulation/*
+!analysis/simulation/alpha-recovery/
+!analysis/simulation/forward-looking/
 
 # Scratch and notes (local working notes, not for Overleaf)
 scratch/
@@ -57,3 +60,6 @@ temp_*
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# per-config outputs of the alpha-recovery Monte Carlo; results-raw.csv is their combination
+analysis/simulation/alpha-recovery/results/

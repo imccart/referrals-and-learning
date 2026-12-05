@@ -23,12 +23,9 @@ capture postclose fe
 postfile fe hrr eta double Specialist_ID Year double(coef_val coef_se) converged tot_patients yhat using temp_s7_fe, replace
 
 forvalues i=1/457 {
-	capture confirm file "${DATA_FINAL}ChoiceData_HRR`i'.dta"
+	capture confirm file "${DATA_FINAL}EstData_HRR`i'.dta"
 	if _rc!=0 continue
-	load_choice_data `i'
-	do "${CODE_FILES}_clean-analysis.do"
-
-	egen referral=group(bene_id admit)
+	use "${DATA_FINAL}EstData_HRR`i'.dta", clear
 	keep Practice_ID Specialist_ID choice referral case_obs casevar common_ref pair_success_run spec_qual pair_patients_run diff_dist fmly_np_* Year
 	drop fmly_np_0
 

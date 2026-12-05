@@ -7,25 +7,16 @@ local logdate = string( d(`c(current_date)'), "%dCYND" )
 **	Author:		Ian McCarthy
 **	Date Created:	1/3/2019
 **	Date Updated:	2/25/2026
-**	Note:		Parameterized by MODEL_TYPE (Myopic or FWD). Every market's
-**			estimation outcome goes to Convergence_<model>.csv.
-**			Myopic uses posterior mean m; FWD uses Gittins index.
+**	Note:		Myopic model, one market at a time from the EstData_HRR
+**			files A1 writes. Every market's estimation outcome goes to
+**			Convergence_Myopic.csv. The forward-looking model is
+**			estimated by analysis/vrdc/fwd-estimation.R, which writes
+**			the same files under the StructureForward prefix.
 ******************************************************************
 
-** Resolve model type
-if "${MODEL_TYPE}" == "Myopic" {
-	local model "Myopic"
-	local coef_prefix "StructureMyopic"
-	local belief_var "m"
-	local log_label "MyopicLearning"
-}
-else if "${MODEL_TYPE}" == "FWD" {
-	local model "FWD"
-	local coef_prefix "StructureForward"
-	local belief_var "gittins"
-	local log_label "FWDLooking"
-}
-log using "${LOG_PATH}Structural_`log_label'_`logdate'.log", replace
+local model "Myopic"
+local coef_prefix "StructureMyopic"
+log using "${LOG_PATH}Structural_MyopicLearning_`logdate'.log", replace
 
 
 ******************************************************************
@@ -36,16 +27,13 @@ file open fconv using "${RESULTS_FINAL}Convergence_`model'.csv", write replace
 file write fconv "hrr,eta,cases,surgeons,pcps,rc,converged,scale_iter,scale_converged,attempt" _n
 
 forvalues i=1/457 {
-	capture confirm file "${DATA_FINAL}ChoiceData_HRR`i'.dta"
+	capture confirm file "${DATA_FINAL}EstData_HRR`i'.dta"
 	if _rc==0 {
-		load_choice_data `i'
-		do "${CODE_FILES}_clean-analysis.do"
+		use "${DATA_FINAL}EstData_HRR`i'.dta", clear
 
 		** prepare for cmclogit syntax
-		egen referral=group(bene_id admit)
-		keep Practice_ID Specialist_ID choice referral case_obs casevar common_ref prop_failures_run prop_patients_run ///
-			pair_success_run spec_qual pair_patients_run bene_spec_distance bene_distance diff_dist prac_vi pair_new ///
-			fmly_np_* Year
+		keep Practice_ID Specialist_ID choice referral case_obs casevar common_ref ///
+			pair_success_run spec_qual pair_patients_run diff_dist fmly_np_* Year
 		drop fmly_np_0
 
 		gen time_period=(Year>2015)
@@ -84,41 +72,20 @@ forvalues i=1/457 {
 		local rho=r(mean)
 		gen m=.
 
-		** Forward-looking: additional variables for Gittins index
-		if "`model'" == "FWD" {
-			gen v_git=.
-			gen s_git=.
-			gen psi_git=.
-			gen gittins=.
-		}
-
 		foreach eta in 1 5 {
 			replace m=(`rho'*`eta' + pair_success_run)/(`eta' + pair_patients_run)
-
-			** Forward-looking: compute Gittins index
-			if "`model'" == "FWD" {
-				local beta=0.95
-				replace v_git = m*(1-m)/(`eta'+pair_patients_run+1)
-				replace s_git = -(log(`beta')*(`eta'+pair_patients_run+1))^(-1)
-				replace psi_git=sqrt(s_git/2)
-				replace psi_git=0.49 - 0.11*(1/sqrt(s_git)) if s_git>0.2 & s_git <=1
-				replace psi_git=0.63 - 0.26*(1/sqrt(s_git)) if s_git>1   & s_git <=5
-				replace psi_git=0.77 - 0.58*(1/sqrt(s_git)) if s_git>5   & s_git <=15
-				replace psi_git=sqrt(2*log(s_git) - log(log(s_git)) - log(16*_pi)) if s_git>15
-				replace gittins=m + sqrt(v_git)*psi_git
-			}
 
 			** estimate and save results
 			gsort casevar -common_ref
 			local baseopt=cond(${OUTSIDE_OPTION}==1, "basealternative(0)", "")
 			local attempt=1
 			local mlopt iterate(100)
-			capture cmclogit choice `belief_var' diff_dist fmly_np_* ib0.Spec_ID, noconstant `baseopt' `mlopt'
+			capture cmclogit choice m diff_dist fmly_np_* ib0.Spec_ID, noconstant `baseopt' `mlopt'
 			local rc=_rc
 			if `rc'!=0 | e(converged)==0 {
 				local attempt=2
 				local mlopt iterate(300) difficult technique(bfgs 20 nr 10)
-				capture cmclogit choice `belief_var' diff_dist fmly_np_* ib0.Spec_ID, noconstant `baseopt' `mlopt'
+				capture cmclogit choice m diff_dist fmly_np_* ib0.Spec_ID, noconstant `baseopt' `mlopt'
 				local rc=_rc
 			}
 
@@ -127,13 +94,13 @@ forvalues i=1/457 {
 				gen belief_s=.
 				local iter=0
 				local lna_old=1
-				local lna_new=ln(max(_b[`belief_var'],0.01))
+				local lna_new=ln(max(_b[m],0.01))
 				matrix b_start=e(b)
 				local fit_ok=1
 				while (abs( exp(`lna_new') - exp(`lna_old') ) > 0.005 & `iter'<10) {
 					local iter=`iter' + 1
 					local lna_old = `lna_new'
-					qui replace belief_s = exp(`lna_old')*`belief_var'
+					qui replace belief_s = exp(`lna_old')*m
 					mat b_start[1,1]=1
 					capture qui cmclogit choice belief_s diff_dist fmly_np_* ib0.Spec_ID, noconstant `baseopt' `mlopt' from(b_start, copy)
 					if _rc!=0 {

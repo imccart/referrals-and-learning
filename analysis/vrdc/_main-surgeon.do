@@ -3,14 +3,18 @@ capture log close
 local logdate = string( d(`c(current_date)'), "%dCYND" )
 
 ******************************************************************
-**	Title:		Analysis, surgeon as the unit of choice
+**	Title:		Analysis, surgeon as the unit of choice: data preparation,
+**			reduced form, and the myopic estimation
 **	Author:		Ian McCarthy
-**	Date Updated:	11/2/2026
-**	Notes:		A = analysis (data preparation, reduced form, estimation),
-**			O = output from the estimates, S = supplemental checks and
-**			descriptives. _main-practice.do is the same with
-**			_unit-practice.do and the practice folders, and runs only
-**			the scripts defined for a practice.
+**	Date Updated:	12/4/2026
+**	Notes:		A = analysis (data preparation, reduced form, estimation).
+**			The forward-looking model is then estimated in R
+**			(analysis/vrdc/fwd-estimation.R, run in RStudio from the
+**			project root), and _outputs-surgeon.do runs the O (output)
+**			and S (supplemental) scripts for both models.
+**			_main-practice.do is the same with _unit-practice.do and
+**			the practice folders, and runs only the scripts defined
+**			for a practice.
 ******************************************************************
 
 set more off
@@ -39,28 +43,6 @@ do "${CODE_FILES}A2_descriptives.do"
 do "${CODE_FILES}A3_rereferral.do"
 do "${CODE_FILES}A4_mnl-sensitivities.do"
 do "${CODE_FILES}A5_congestion-instrument.do"
-foreach model in Myopic FWD {
-	global MODEL_TYPE "`model'"
-	do "${CODE_FILES}A6_structural-estimation.do"
+do "${CODE_FILES}A6_structural-estimation.do"
 
-	** O: output, by model
-	do "${CODE_FILES}O1_coef-tables.do"
-	do "${CODE_FILES}O2_baseline.do"
-	do "${CODE_FILES}O3_model-diagnostics.do"
-	foreach cf in current full fullfam fullnofe {
-		global CF_NAME "`cf'"
-		do "${CODE_FILES}O4_counterfactuals.do"
-	}
-	do "${CODE_FILES}O5_counterfactuals-qualmax.do"
-	do "${CODE_FILES}O6_figures.do"
-}
-do "${CODE_FILES}O7_paper-numbers.do"
-
-** S: supplemental
-do "${CODE_FILES}S1_diagnostics.do"
-do "${CODE_FILES}S2_pcp-assignment.do"
-do "${CODE_FILES}S3_first-stage.do"
-do "${CODE_FILES}S4_uniqueness.do"
-do "${CODE_FILES}S5_risk-adjustment.do"
-do "${CODE_FILES}S6_sample-descriptives.do"
-do "${CODE_FILES}S7_congestion-yearly.do"
+display as text "Next: analysis/vrdc/fwd-estimation.R in RStudio (UNIT surgeon), then _outputs-surgeon.do"
