@@ -192,7 +192,7 @@ save temp_pcp_mover, replace
 forvalues i=1/457 {
 	capture confirm file "${DATA_FINAL}ChoiceData_HRR`i'.dta"
 	if _rc==0 {
-		load_choice_data `i', extra(clm_drg_cd)
+		load_choice_data `i'
 		do "${CODE_FILES}_clean-analysis.do"
 
 		** prepare for cmclogit syntax
@@ -202,7 +202,7 @@ forvalues i=1/457 {
 			pcp_patients_run pcp_failures_run ///
 			spec_patients_run spec_failures_run ///
 			spec_patients_tot spec_success_tot ///
-			diff_dist spec_qual prac_vi pair_new fmly_np_* Year admit clm_drg_cd
+			diff_dist spec_qual prac_vi pair_new fmly_np_* Year admit
 		gen hrr=`i'
 		egen rho=mean(spec_qual)
 		foreach eta in 1 5 {
