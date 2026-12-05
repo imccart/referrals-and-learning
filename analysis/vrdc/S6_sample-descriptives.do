@@ -35,6 +35,8 @@ drop if bene_hrr==.
 gen age=Year-year(bene_birthday)
 gen female=(bene_gender==2) if bene_gender!=.
 gen nonwhite=(bene_race!=1) if bene_race!=.
+capture confirm variable clm_drg_cd
+if _rc!=0 merge m:1 bene_id admit using temp_drg, keep(master match) nogenerate
 gen drg470=(clm_drg_cd==470) if clm_drg_cd!=.
 merge m:1 bene_id admit using temp_patient_risk, keep(master match) nogenerate
 rename phat risk
