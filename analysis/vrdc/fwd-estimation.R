@@ -1,7 +1,7 @@
 ## Forward-looking estimation on the seat: the quality-learning model with the
-## fitted-DP continuation of analysis/simulation/forward-looking/fitted.R in
-## place of the Brezzi-Lai index, one market at a time from the EstData_HRR
-## files A1 writes. Runs standalone in RStudio from the project root after
+## fitted-DP continuation (fwd-solver.R) in place of the Brezzi-Lai index, one
+## market at a time from the EstData_HRR files A1 writes. Runs standalone in
+## RStudio from the project root after
 ## _main-<unit>.do and before _outputs-<unit>.do. For each market and eta it
 ## writes what A6 writes for the myopic model, under the StructureForward
 ## prefix: the coefficient block (StructureForwardHRR_CoefFull_rhobar.dta, the
@@ -21,9 +21,7 @@ if (!exists("UNIT")) UNIT <- "surgeon"
 if (!exists("root")) root <- "."
 
 pacman::p_load(haven, matrixStats, nnet, tidyverse)
-source("analysis/simulation/forward-looking/dp.R")
-source("analysis/simulation/forward-looking/estimators.R")
-source("analysis/simulation/forward-looking/fitted.R")
+source("analysis/vrdc/fwd-solver.R")
 
 data_path <- file.path(root, "data", UNIT)
 results_path <- file.path(root, "results", UNIT)

@@ -1,21 +1,131 @@
-## Forward-looking estimator: the PCP's value function solved by fitted value
-## iteration. The value of a state with r referrals to go is the frozen-belief
-## value, exact, plus the value of learning, fitted by a network on features
-## of the state and on alpha, so that one solve serves every alpha the
-## profile likelihood tries. With a finite horizon, backward induction runs
-## over referrals to go on a sample of observed states, each assigned its own
-## alpha, with each step's fit supplying the successor values for the next.
-## With n_solve = Inf the problem is stationary (the paper's, beta = 0.95 for
-## ever): one network is refit from its own successor values until the
-## fitted learning value stops changing. Estimation profiles the conditional
-## logit over alpha with the fitted continuation as the offset.
-##
-## avail, where it appears, is a logical matrix marking the alternatives open
-## to each row (the data's choice sets differ across referrals); NULL means
-## every alternative. Unavailable alternatives have zero counts, drop out of
-## every log-sum, sum, and order statistic, and get no continuation value.
+## The forward-looking estimator: a conditional logit of the referral on the
+## quality belief, familiarity, distance, and the surgeon effects, with the
+## continuation value of the quality-learning problem solved by fitted value
+## iteration and alpha profiled. Shared by fwd-estimation.R (the data) and
+## analysis/simulation/forward-looking/ (the simulation that validates it
+## against the exact solution). A dataset is a list sim with n and k (referral
+## by alternative counts of the pair's patients and successes), dist, choice
+## (the chosen column), J, kappa (one entry per familiarity bin), fam_form,
+## rho, eta, beta, n_solve (referrals the problem is solved over, Inf for the
+## stationary problem), t_made (referrals made so far), and optionally avail,
+## a logical matrix of the alternatives open to each row; NULL means every
+## alternative. Unavailable alternatives have zero counts, drop out of every
+## log-sum, sum, and order statistic, get utility -Inf in the logit, and get
+## no continuation value.
 
-## Beliefs and the frozen-belief value ------------------------------------
+## Familiarity --------------------------------------------------------------
+
+## bins 1, 2, 3, 4, 5, [6,7], [8,10], [11,15], 16+ in the pair's referral count
+fam_bin <- function(n) {
+  b <- findInterval(n, c(1, 2, 3, 4, 5, 6, 8, 11, 16))
+  if (is.matrix(n)) matrix(b, nrow(n)) else b
+}
+## familiarity enters utility as kappa times a design in the referral count:
+## "bins", one indicator per bin above (the paper's form), or "log", a single
+## coefficient on log(1 + n), the paper's earlier form
+fam_design <- function(n, form = "bins") {
+  if (form == "log") return(list(log(1 + n)))
+  b <- fam_bin(n)
+  lapply(1:9, function(j) (b == j) * 1)
+}
+fam_term <- function(n, kappa, form = "bins") {
+  if (!length(kappa)) return(0 * n)
+  if (form == "bins") {
+    f <- c(0, kappa)[fam_bin(n) + 1]
+    return(if (is.matrix(n)) matrix(f, nrow(n)) else f)
+  }
+  Reduce(`+`, Map(function(k, X) k * X, kappa, fam_design(n, form)))
+}
+
+## Conditional logit ----------------------------------------------------------
+
+row_softmax <- function(V) {
+  E <- exp(V - do.call(pmax, as.data.frame(V)))
+  E / rowSums(E)
+}
+
+clogit_ll <- function(V, choice) {
+  vmax <- do.call(pmax, as.data.frame(V))
+  sum(V[cbind(seq_along(choice), choice)] - vmax - log(rowSums(exp(V - vmax))))
+}
+
+belief_mean <- function(sim) (sim$rho * sim$eta + sim$k) / (sim$eta + sim$n)
+
+## familiarity, distance, and the surgeon effects; xi has J - 1 entries, the
+## first surgeon being the reference
+static_utility <- function(sim, kappa, pi, xi) {
+  fam_term(sim$n, kappa, sim$fam_form) + pi * sim$dist + matrix(c(0, xi), nrow(sim$n), sim$J, byrow = TRUE)
+}
+
+## conditional logit of the choice on a belief term X (coefficient alpha,
+## when fit_alpha) and the static terms, with an optional offset. The
+## gradient is analytic: each parameter's score is the sum over rows and
+## surgeons of (chosen - probability) times that parameter's regressor
+fit_clogit <- function(X, sim, offset = 0, fit_alpha = TRUE, start = NULL) {
+  nb <- length(sim$kappa)
+  J <- sim$J
+  if (!fit_alpha) X <- 0
+  X_fam <- fam_design(sim$n, sim$fam_form)
+  Y <- matrix(0, nrow(sim$n), J)
+  Y[cbind(seq_along(sim$choice), sim$choice)] <- 1
+  unpack <- function(p) {
+    a <- if (fit_alpha) p[1] else 0
+    s <- if (fit_alpha) p[-1] else p
+    list(alpha = a, kappa = s[seq_len(nb)], pi = s[nb + 1], xi = s[(nb + 2):(nb + J)])
+  }
+  utility <- function(q) {
+    U <- q$alpha * X + static_utility(sim, q$kappa, q$pi, q$xi) + offset
+    if (!is.null(sim$avail)) U[!sim$avail] <- -Inf
+    U
+  }
+  f <- function(p) -clogit_ll(utility(unpack(p)), sim$choice)
+  g <- function(p) {
+    R <- Y - row_softmax(utility(unpack(p)))
+    -c(if (fit_alpha) sum(R * X), sapply(X_fam, function(Xb) sum(R * Xb))[seq_len(nb)], sum(R * sim$dist), colSums(R)[-1])
+  }
+  if (is.null(start)) start <- rep(0, nb + J)
+  opt <- optim(c(if (fit_alpha) 0, start), f, g, method = "BFGS", control = list(maxit = 500))
+  c(unpack(opt$par), ll = -opt$value)
+}
+
+fit_myopic <- function(sim) fit_clogit(belief_mean(sim), sim)
+
+## Profile likelihood over alpha ----------------------------------------------
+
+## ev_at(alpha) returns one continuation matrix per alpha in the vector. A
+## grid brackets the maximum and optimize() refines it between the neighbors
+## of the best grid point, to a hundredth of the grid spacing. edge is 1 when
+## the best grid point is the first or last
+profile_alpha <- function(sim, alpha_grid, start, ev_at) {
+  m <- belief_mean(sim)
+  profile <- function(alpha) {
+    ev <- ev_at(alpha)
+    lapply(seq_along(alpha), function(a) {
+      fit_clogit(NULL, sim, offset = alpha[a] * m + sim$beta * ev[[a]], fit_alpha = FALSE,
+                 start = c(start$kappa, start$pi, start$xi))
+    })
+  }
+  ll <- sapply(profile(alpha_grid), `[[`, "ll")
+  best <- which.max(ll)
+  lo <- alpha_grid[max(best - 1, 1)]
+  hi <- alpha_grid[min(best + 1, length(alpha_grid))]
+  opt <- optimize(function(a) profile(a)[[1]]$ll, c(lo, hi), maximum = TRUE, tol = (hi - lo) / 100)
+  fit <- profile(opt$maximum)[[1]]
+  list(alpha = opt$maximum, kappa = fit$kappa, pi = fit$pi, xi = fit$xi, ll = fit$ll,
+       edge = as.numeric(best %in% c(1, length(alpha_grid))))
+}
+
+## Fitted value iteration ------------------------------------------------------
+##
+## The value of a state with r referrals to go is the frozen-belief value,
+## exact, plus the value of learning, fitted by a network on features of the
+## state and on alpha, so that one solve serves every alpha the profile tries.
+## With a finite horizon, backward induction runs over referrals to go on a
+## sample of observed states, each assigned its own alpha, with each step's
+## fit supplying the successor values for the next. With n_solve = Inf the
+## problem is stationary (the paper's, beta = 0.95 for ever): one network is
+## refit from its own successor values until the fitted learning value stops
+## changing.
 
 beliefs <- function(n, k, rho, eta) {
   m <- (rho * eta + k) / (eta + n)
@@ -32,8 +142,6 @@ lse_rows <- function(V, avail = NULL) {
 ## times the belief means at each of the r referrals left (for ever when r is
 ## Inf); alpha is one value per row
 frozen_value <- function(m, alpha, r, beta, avail = NULL) lse_rows(alpha * m, avail) * (1 - beta^r) / (1 - beta)
-
-## State features --------------------------------------------------------
 
 ## summaries that do not depend on which surgeon holds which belief: the
 ## top belief means and posterior variances, the counts behind them, their
@@ -67,8 +175,6 @@ state_features <- function(m, n, v, alpha, avail = NULL) {
         mv = rowSums(m * v * avail))
 }
 
-## Network -----------------------------------------------------------------
-
 ## single hidden layer on standardized features; constant features dropped;
 ## Wts warm-starts the weights from an earlier fit on the same features
 fit_net <- function(X, y, size = 16, decay = 1e-3, maxit = 200, Wts = NULL) {
@@ -92,8 +198,6 @@ predict_net <- function(fit, X) {
   if (is.null(fit)) return(rep(0, nrow(X)))
   as.vector(predict(fit$net, scale(X[, fit$keep, drop = FALSE], fit$mu, fit$s))) * fit$y_s + fit$y_mu
 }
-
-## Continuation values ----------------------------------------------------
 
 ## expected value at each available surgeon's successor state, success or
 ## failure weighted by the belief, with r referrals to go after the referral:
@@ -128,8 +232,6 @@ successor_ev <- function(n, k, alpha, rho, eta, beta, r, fit, avail = NULL) {
   ev[cbind(rows, cols)] <- m[cbind(rows, cols)] * Vs + (1 - m[cbind(rows, cols)]) * Vf
   ev
 }
-
-## Solve -------------------------------------------------------------------
 
 ## on the training states, each with its own alpha spread over the range the
 ## profile will search. Finite horizon: backward induction, fits[[r]]
@@ -201,7 +303,7 @@ fitted_ev <- function(sol, n, k, t_made, alpha, avail = NULL, batch = 20000) {
   ev
 }
 
-## Estimator ---------------------------------------------------------------
+## Estimator -----------------------------------------------------------------
 
 ## one solve over the profile's alpha range on an evenly spaced sample of the
 ## dataset's own rows, then the profile evaluates it at each alpha

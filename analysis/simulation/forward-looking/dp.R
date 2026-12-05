@@ -2,29 +2,8 @@
 ## n*(n_t+2)+k across surgeons; surgeons are interchangeable within a block,
 ## so codes are sorted within each block, and a class is one (block, code) in
 ## a state. Every surgeon in its own block is the fully heterogeneous case.
-
-## familiarity bins 1, 2, 3, 4, 5, [6,7], [8,10], [11,15], 16+
-fam_bin <- function(n) {
-  b <- findInterval(n, c(1, 2, 3, 4, 5, 6, 8, 11, 16))
-  if (is.matrix(n)) matrix(b, nrow(n)) else b
-}
-## familiarity enters utility as kappa times a design in the referral count:
-## "bins", one indicator per bin above (the paper's form), or "log", a single
-## coefficient on log(1 + n), the paper's earlier form, which leaves the
-## exploration benefit's shape in n unabsorbed
-fam_design <- function(n, form = "bins") {
-  if (form == "log") return(list(log(1 + n)))
-  b <- fam_bin(n)
-  lapply(1:9, function(j) (b == j) * 1)
-}
-fam_term <- function(n, kappa, form = "bins") {
-  if (!length(kappa)) return(0 * n)
-  if (form == "bins") {
-    f <- c(0, kappa)[fam_bin(n) + 1]
-    return(if (is.matrix(n)) matrix(f, nrow(n)) else f)
-  }
-  Reduce(`+`, Map(function(k, X) k * X, kappa, fam_design(n, form)))
-}
+## The familiarity functions (fam_bin, fam_design, fam_term) come from
+## analysis/vrdc/fwd-solver.R.
 
 sort_rows <- function(X) {
   M <- nrow(X)
