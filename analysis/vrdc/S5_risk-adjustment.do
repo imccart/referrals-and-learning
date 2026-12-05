@@ -22,9 +22,8 @@ log using "${LOG_PATH}S5_RiskAdj_`logdate'.log", replace
 
 
 ******************************************************************
-** the DRG of every stay, from the stays files, merged on wherever it is
-** needed below (the choice data and the referral panel do not carry it);
-** S6 reads the same file
+** the DRG of every stay, from the stays files, merged onto the choice data
+** below, which do not carry it (the referral panel does)
 clear
 forvalues y=2008/2018 {
 	append using "${DATA_FINAL}OrthoStays_`y'.dta", keep(bene_id admit clm_drg_cd)
@@ -187,9 +186,8 @@ clear
 forvalues y=2008/2018 {
 	append using "${DATA_FINAL}Referrals_`y'.dta", ///
 		keep(bene_id clm_id Practice_ID Specialist_ID admit Year ///
-		     bene_age bene_gender bene_race any_bad)
+		     bene_age bene_gender bene_race clm_drg_cd any_bad)
 }
-merge m:1 bene_id admit using temp_drg, keep(master match) nogenerate
 
 ** merge in Charlson Comorbidity Index from 9_patient_cci.sas
 preserve
