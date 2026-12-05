@@ -10,7 +10,7 @@ local logdate = string( d(`c(current_date)'), "%dCYND" )
 **	Note:		Myopic model, one market at a time from the EstData_HRR
 **			files A1 writes. Every market's estimation outcome goes to
 **			Convergence_Myopic.csv. The forward-looking model is
-**			estimated by analysis/vrdc/fwd-estimation.R, which writes
+**			estimated by analysis/vrdc/A7_fwd-estimation.R, which writes
 **			the same files under the StructureForward prefix.
 ******************************************************************
 

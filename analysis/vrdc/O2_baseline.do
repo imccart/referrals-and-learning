@@ -11,7 +11,7 @@ log using "${LOG_PATH}Baseline_${MODEL_TYPE}_`logdate'.log", replace
 **			One market at a time from the EstData_HRR files A1 writes.
 **			In the forward-looking model the choice probabilities
 **			include beta times the continuation value at the estimates
-**			(EV_FWD.dta, from fwd-estimation.R). Saves base_hrr files
+**			(EV_FWD.dta, from A7_fwd-estimation.R). Saves base_hrr files
 **			for the counterfactual scripts.
 ******************************************************************
 

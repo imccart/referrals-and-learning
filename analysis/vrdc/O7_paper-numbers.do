@@ -389,7 +389,7 @@ foreach model_type in Myopic FWD {
 ******************************************************************
 ** Vuong test, myopic against forward-looking, by HRR: each referral's difference in
 ** the log-likelihood of the chosen surgeon, from the case files A6 (myopic) and
-** fwd-estimation.R (forward-looking) write
+** A7_fwd-estimation.R (forward-looking) write
 clear
 foreach eta in 1 5 {
 	forvalues i=1/457 {

@@ -1,7 +1,7 @@
 ## The forward-looking estimator: a conditional logit of the referral on the
 ## quality belief, familiarity, distance, and the surgeon effects, with the
 ## continuation value of the quality-learning problem solved by fitted value
-## iteration and alpha profiled. Shared by fwd-estimation.R (the data) and
+## iteration and alpha profiled. Shared by A7_fwd-estimation.R (the data) and
 ## analysis/simulation/forward-looking/ (the simulation that validates it
 ## against the exact solution). A dataset is a list sim with n and k (referral
 ## by alternative counts of the pair's patients and successes), dist, choice

@@ -2,11 +2,11 @@
 ## each generated from the exact solution: five-surgeon datasets at the
 ## paper's estimates, datasets at the data's choice-set size, and a sweep
 ## over the value of experimenting. The logit, the profile, and the fitted
-## estimator are the data's own code (analysis/vrdc/fwd-solver.R).
+## estimator are the data's own code (analysis/vrdc/_programs.R).
 ## matrixStats loads before tidyverse so that dplyr's count() wins.
 
 pacman::p_load(matrixStats, nnet, tidyverse)
-source("analysis/vrdc/fwd-solver.R")
+source("analysis/vrdc/_programs.R")
 source("analysis/simulation/forward-looking/dp.R")
 source("analysis/simulation/forward-looking/simulate.R")
 source("analysis/simulation/forward-looking/estimators.R")

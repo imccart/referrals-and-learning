@@ -9,7 +9,7 @@ local logdate = string( d(`c(current_date)'), "%dCYND" )
 **	Date Updated:	12/4/2026
 **	Notes:		_main-surgeon.do with _unit-practice.do and the practice
 **			folders. A2 and A4 describe surgeons and do not run. Then
-**			analysis/vrdc/fwd-estimation.R with UNIT practice, then
+**			analysis/vrdc/A7_fwd-estimation.R with UNIT practice, then
 **			_outputs-practice.do.
 ******************************************************************
 
@@ -39,4 +39,4 @@ do "${CODE_FILES}A3_rereferral.do"
 do "${CODE_FILES}A5_congestion-instrument.do"
 do "${CODE_FILES}A6_structural-estimation.do"
 
-display as text "Next: analysis/vrdc/fwd-estimation.R in RStudio (UNIT practice), then _outputs-practice.do"
+display as text "Next: analysis/vrdc/A7_fwd-estimation.R in RStudio (UNIT practice), then _outputs-practice.do"

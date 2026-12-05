@@ -1,5 +1,5 @@
 ## Forward-looking estimation on the seat: the quality-learning model with the
-## fitted-DP continuation (fwd-solver.R) in place of the Brezzi-Lai index, one
+## fitted-DP continuation (_programs.R) in place of the Brezzi-Lai index, one
 ## market at a time from the EstData_HRR files A1 writes. Runs standalone in
 ## RStudio from the project root after
 ## _main-<unit>.do and before _outputs-<unit>.do. For each market and eta it
@@ -21,7 +21,7 @@ if (!exists("UNIT")) UNIT <- "surgeon"
 if (!exists("root")) root <- "."
 
 pacman::p_load(haven, matrixStats, nnet, tidyverse)
-source("analysis/vrdc/fwd-solver.R")
+source("analysis/vrdc/_programs.R")
 
 data_path <- file.path(root, "data", UNIT)
 results_path <- file.path(root, "results", UNIT)

@@ -3,7 +3,7 @@
 ## so codes are sorted within each block, and a class is one (block, code) in
 ## a state. Every surgeon in its own block is the fully heterogeneous case.
 ## The familiarity functions (fam_bin, fam_design, fam_term) come from
-## analysis/vrdc/fwd-solver.R.
+## analysis/vrdc/_programs.R.
 
 sort_rows <- function(X) {
   M <- nrow(X)

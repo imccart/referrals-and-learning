@@ -9,7 +9,7 @@ local logdate = string( d(`c(current_date)'), "%dCYND" )
 **	Date Updated:	12/4/2026
 **	Notes:		A = analysis (data preparation, reduced form, estimation).
 **			The forward-looking model is then estimated in R
-**			(analysis/vrdc/fwd-estimation.R, run in RStudio from the
+**			(analysis/vrdc/A7_fwd-estimation.R, run in RStudio from the
 **			project root), and _outputs-surgeon.do runs the O (output)
 **			and S (supplemental) scripts for both models.
 **			_main-practice.do is the same with _unit-practice.do and
@@ -45,4 +45,4 @@ do "${CODE_FILES}A4_mnl-sensitivities.do"
 do "${CODE_FILES}A5_congestion-instrument.do"
 do "${CODE_FILES}A6_structural-estimation.do"
 
-display as text "Next: analysis/vrdc/fwd-estimation.R in RStudio (UNIT surgeon), then _outputs-surgeon.do"
+display as text "Next: analysis/vrdc/A7_fwd-estimation.R in RStudio (UNIT surgeon), then _outputs-surgeon.do"

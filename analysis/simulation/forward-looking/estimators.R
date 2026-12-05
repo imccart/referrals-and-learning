@@ -10,7 +10,7 @@
 ##   fitted    alpha*m + beta*EV with EV from the fitted value function, the
 ##             estimator for the data
 ## The logit, the profile over alpha, and the fitted estimator are the data's
-## own code, analysis/vrdc/fwd-solver.R; this file adds the exact benchmark
+## own code, analysis/vrdc/_programs.R; this file adds the exact benchmark
 ## and the comparison.
 
 ## the exact solve handles a vector of alphas in one pass, one column each

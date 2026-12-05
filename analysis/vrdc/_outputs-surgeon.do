@@ -7,7 +7,7 @@ local logdate = string( d(`c(current_date)'), "%dCYND" )
 **			estimates of both models and the supplemental checks
 **	Author:		Ian McCarthy
 **	Date Updated:	12/4/2026
-**	Notes:		Runs after _main-surgeon.do and analysis/vrdc/fwd-estimation.R,
+**	Notes:		Runs after _main-surgeon.do and analysis/vrdc/A7_fwd-estimation.R,
 **			which writes the forward-looking estimates under the
 **			StructureForward prefix. O = output from the estimates,
 **			S = supplemental checks and descriptives.
@@ -39,7 +39,7 @@ global OUTSIDE_OPTION=0
 ** the forward-looking estimates must exist; their market sizes are merged in as A6 does for the myopic ones
 capture confirm file "${RESULTS_FINAL}StructureForwardHRR_CoefFull_rhobar.dta"
 if _rc!=0 {
-	display as error "StructureForwardHRR_CoefFull_rhobar.dta not found: run analysis/vrdc/fwd-estimation.R first"
+	display as error "StructureForwardHRR_CoefFull_rhobar.dta not found: run analysis/vrdc/A7_fwd-estimation.R first"
 	exit 601
 }
 import delimited using "${RESULTS_FINAL}Convergence_FWD.csv", clear
