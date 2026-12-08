@@ -27,6 +27,9 @@ cd "${PROJ_PATH}temp/practice/"
 
 global PCP_Visit=2	/* minimum visits to be assigned as the referring PCP */
 global DATA_END=mdy(12,31,2018)	/* last day of claims; stays without a full 90-day window are dropped */
+global SPEC_MIN=20	/* minimum yearly operations for a surgeon, as in _main-surgeon.do; used by 0_practice-check.do */
+
+do "${CODE_FILES}0_practice-check.do"	/* TIN versus TIN by office zip, from the surgeon-level referrals */
 
 do "${CODE_FILES}1_geography.do"
 
