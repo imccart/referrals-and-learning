@@ -8,24 +8,25 @@
 ## layout O1 reads), Convergence_FWD.csv, the chosen alternative's
 ## log-likelihood per referral (temp/<unit>/temp_ll_FWD_<hrr>_<eta>.dta, for
 ## O7's Vuong test), and the continuation value of every alternative at the
-## estimates (EV_FWD.dta, for O2). The problem is stationary with beta = 0.95.
+## estimates (temp/<unit>/EV_FWD_<hrr>_<eta>.dta, for O2). The problem is stationary with beta = 0.95.
 ## alpha is profiled over a grid around the myopic estimate; its standard
 ## error comes from the profile's curvature and is stored relative to the
 ## estimate, as O1 expects; the other standard errors come from the outer
 ## product of the referral-level scores. Results are written after every
 ## market, and a market and eta already in Convergence_FWD.csv is skipped, so
-## an interrupted run resumes. UNIT and root can be set before sourcing (the
-## test harness does); otherwise the surgeon unit in the working directory.
+## an interrupted run resumes. UNIT is surgeon or practice.
 
-if (!exists("UNIT")) UNIT <- "surgeon"
-if (!exists("root")) root <- "."
+UNIT <- "surgeon"
 
-pacman::p_load(haven, matrixStats, nnet, tidyverse)
-source("analysis/vrdc/_programs.R")
+library(haven)
+library(matrixStats)
+library(nnet)
+library(tidyverse)
+source("analysis/_programs.R")
 
-data_path <- file.path(root, "data", UNIT)
-results_path <- file.path(root, "results", UNIT)
-temp_path <- file.path(root, "temp", UNIT)
+data_path <- file.path("data", UNIT)
+results_path <- file.path("results", UNIT)
+temp_path <- file.path("temp", UNIT)
 beta <- 0.95
 fmly_levels <- c(1, 2, 3, 4, 5, 7, 10, 15, 20)
 
@@ -112,10 +113,8 @@ coef_block <- function(est, sim) {
 
 coef_file <- file.path(results_path, "StructureForwardHRR_CoefFull_rhobar.dta")
 convergence_file <- file.path(results_path, "Convergence_FWD.csv")
-ev_file <- file.path(results_path, "EV_FWD.dta")
 blocks <- if (file.exists(coef_file)) list(read_dta(coef_file)) else list()
 convergence <- if (file.exists(convergence_file)) list(read_csv(convergence_file, show_col_types = FALSE)) else list()
-ev_rows <- if (file.exists(ev_file)) list(read_dta(ev_file)) else list()
 done <- bind_rows(convergence)
 
 for (i in 1:457) {
@@ -141,12 +140,11 @@ for (i in 1:457) {
                                                     scale_converged = as.numeric(est$solve_converged), attempt = 1)
     write_dta(tibble(referral = sim$referral, ll_case = est$ll_case), file.path(temp_path, sprintf("temp_ll_FWD_%d_%d.dta", i, eta)))
     at <- which(sim$avail, arr.ind = TRUE)
-    ev_rows[[length(ev_rows) + 1]] <- tibble(hrr = i, eta = eta, casevar = sim$cases[at[, 1]],
-                                             Specialist_ID = as.numeric(sub("-[ab]$", "", sim$alts[at[, 2]])), ev = est$ev[at])
+    write_dta(tibble(hrr = i, casevar = sim$cases[at[, 1]], Specialist_ID = as.numeric(sub("-[ab]$", "", sim$alts[at[, 2]])), ev = est$ev[at]),
+              file.path(temp_path, sprintf("EV_FWD_%d_%d.dta", i, eta)))
     cat(sprintf("HRR %d eta %d: alpha %.3f (myopic %.3f), %d solve passes, %.1f min\n",
                 i, eta, est$alpha, est$myopic_alpha, est$passes, as.numeric(Sys.time() - t0, units = "mins")))
   }
   write_dta(bind_rows(blocks), coef_file)
   write_csv(bind_rows(convergence), convergence_file, na = "")
-  write_dta(bind_rows(ev_rows), ev_file)
 }

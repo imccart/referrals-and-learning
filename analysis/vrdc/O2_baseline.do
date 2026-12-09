@@ -11,7 +11,7 @@ log using "${LOG_PATH}Baseline_${MODEL_TYPE}_`logdate'.log", replace
 **			One market at a time from the EstData_HRR files A1 writes.
 **			In the forward-looking model the choice probabilities
 **			include beta times the continuation value at the estimates
-**			(EV_FWD.dta, from A7_fwd-estimation.R). Saves base_hrr files
+**			(EV_FWD_<hrr>_<eta>.dta, from A7_fwd-estimation.R). Saves base_hrr files
 **			for the counterfactual scripts.
 ******************************************************************
 
@@ -79,13 +79,6 @@ foreach eta in 1 5 {
 	rename fmly_level fmly_level_a
 	save fmly_effect_a, replace
 
-	if "`model'"=="FWD" {
-		use "${RESULTS_FINAL}EV_FWD.dta", clear
-		keep if eta==`eta'
-		drop eta
-		save ev_fwd, replace
-	}
-
 	* loop over markets, numbered consecutively
 	local h=0
 	forvalues i=1/457 {
@@ -105,8 +98,9 @@ foreach eta in 1 5 {
 		gen iv_shift = `iv_shift_`eta''
 
 		** continuation value of each alternative at the forward-looking estimates; none in the myopic model
-		if "`model'"=="FWD" {
-			merge 1:1 hrr casevar Specialist_ID using ev_fwd, keep(master match) nogenerate
+		capture confirm file "EV_FWD_`i'_`eta'.dta"
+		if "`model'"=="FWD" & _rc==0 {
+			merge 1:1 hrr casevar Specialist_ID using "EV_FWD_`i'_`eta'.dta", keep(master match) nogenerate
 			replace ev=0 if ev==.
 		}
 		else {

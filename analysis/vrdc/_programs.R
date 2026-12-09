@@ -242,8 +242,17 @@ successor_ev <- function(n, k, alpha, rho, eta, beta, r, fit, avail = NULL) {
 ## available alternative and outcome), so the network is fit where the
 ## recursion evaluates it, which keeps the iteration from drifting. rmse and
 ## sd_L record each fit
-solve_fitted <- function(n, k, alpha_range, rho, eta, beta, n_solve, size = 16, avail = NULL, tol = 0.02, max_iter = 150) {
+solve_fitted <- function(n, k, alpha_range, rho, eta, beta, n_solve, size = 16, avail = NULL, tol = 0.02, max_iter = 150, cells = 2e7) {
   N <- nrow(n)
+  ## successor values in batches of rows, as in fitted_ev
+  successor_batched <- function(r, fit) {
+    ev <- matrix(NA_real_, nrow(n), ncol(n))
+    for (chunk in split(seq_len(nrow(n)), ceiling(seq_len(nrow(n)) / max(1, floor(cells / ncol(n)^2))))) {
+      ev[chunk, ] <- successor_ev(n[chunk, , drop = FALSE], k[chunk, , drop = FALSE], alpha[chunk], rho, eta, beta, r, fit,
+                                  if (is.null(avail)) NULL else avail[chunk, , drop = FALSE])
+    }
+    ev
+  }
   alpha <- alpha_range[1] + diff(alpha_range) * ((seq_len(N) * (sqrt(5) - 1) / 2) %% 1)
   if (is.infinite(n_solve)) {
     open <- if (is.null(avail)) matrix(TRUE, N, ncol(n)) else avail
@@ -262,7 +271,7 @@ solve_fitted <- function(n, k, alpha_range, rho, eta, beta, n_solve, size = 16, 
   if (is.finite(n_solve)) {
     fits <- vector("list", n_solve)
     for (r in seq_len(n_solve)) {
-      ev <- successor_ev(n, k, alpha, rho, eta, beta, r - 1, if (r > 1) fits[[r - 1]] else NULL, avail)
+      ev <- successor_batched(r - 1, if (r > 1) fits[[r - 1]] else NULL)
       L <- lse_rows(alpha * b$m + beta * ev, avail) - frozen_value(b$m, alpha, r, beta, avail)
       fits[[r]] <- fit_net(X, L, size = size)
     }
@@ -272,7 +281,7 @@ solve_fitted <- function(n, k, alpha_range, rho, eta, beta, n_solve, size = 16, 
     fit <- NULL
     L_old <- 0
     for (iterations in seq_len(max_iter)) {
-      ev <- successor_ev(n, k, alpha, rho, eta, beta, Inf, fit, avail)
+      ev <- successor_batched(Inf, fit)
       L <- lse_rows(alpha * b$m + beta * ev, avail) - frozen_value(b$m, alpha, Inf, beta, avail)
       fit <- fit_net(X, L, size = size, Wts = if (is.null(fit)) NULL else fit$net$wts)
       change <- max(abs(L - L_old)) / max(sd(L), 1e-8)
@@ -288,8 +297,10 @@ solve_fitted <- function(n, k, alpha_range, rho, eta, beta, n_solve, size = 16, 
 
 ## continuation value of each surgeon at each row at one alpha, by the row's
 ## referrals to go (all rows at once when the problem is stationary), in
-## batches of rows so that the stacked successors stay small
-fitted_ev <- function(sol, n, k, t_made, alpha, avail = NULL, batch = 20000) {
+## batches of rows so that each stacked successor matrix (rows x J by J)
+## holds at most `cells` entries
+fitted_ev <- function(sol, n, k, t_made, alpha, avail = NULL, cells = 2e7) {
+  batch <- max(1, floor(cells / ncol(n)^2))
   R <- if (is.finite(sol$n_solve)) sol$n_solve - t_made - 1 else rep(Inf, nrow(n))
   ev <- matrix(NA_real_, nrow(n), ncol(n))
   for (r in unique(R)) {

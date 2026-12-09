@@ -35,7 +35,7 @@ global OUTSIDE_OPTION=0
 ** the forward-looking estimates must exist; their market sizes are merged in as A6 does for the myopic ones
 capture confirm file "${RESULTS_FINAL}StructureForwardHRR_CoefFull_rhobar.dta"
 if _rc!=0 {
-	display as error "StructureForwardHRR_CoefFull_rhobar.dta not found: run analysis/vrdc/A7_fwd-estimation.R first"
+	display as error "StructureForwardHRR_CoefFull_rhobar.dta not found: run analysis/A7_fwd-estimation.R first"
 	exit 601
 }
 import delimited using "${RESULTS_FINAL}Convergence_FWD.csv", clear
