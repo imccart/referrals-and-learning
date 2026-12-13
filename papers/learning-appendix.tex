@@ -63,7 +63,7 @@ We therefore also estimate the event study after dropping any window that overla
 
 \section{Identification} \label{app:identification}
 
-We formally show identification of the myopic model below. Identification of the forward-looking model, discussed in the main paper, follows because the Brezzi-Lobo approximation to the Gittins index involves the same free parameters ($\rho$ and $\eta$) on the same data as the myopic mean belief, and the present discounted value of familiarity has a known relationship with its current value. The forward-looking model therefore introduces no additional free parameters beyond those of the myopic model.
+We formally show identification of the myopic model below. Identification of the forward-looking model, discussed in the main paper, follows because its continuation value is a function of $\alpha$, the known discount factor, and the same prior parameters ($\rho$ and $\eta$) and data as the myopic mean belief. The forward-looking model therefore introduces no additional free parameters beyond those of the myopic model.
 
 
 \subsection{Myopic Model}
@@ -198,7 +198,7 @@ Figure \ref{fig:eta-simulation} shows the results from four representative simul
 \subsection{Iterative Estimation of $\alpha$}
 \label{app:fader}
 
-To constrain $\alpha \geq 0$ we estimate $\ln \alpha$ and specify the beliefs term as $\exp(\ln \alpha) \cdot m$ (or $\exp(\ln \alpha) \cdot g(m,v)$ in the forward-looking model).
+To constrain $\alpha \geq 0$ in the myopic model we estimate $\ln \alpha$ and specify the beliefs term as $\exp(\ln \alpha) \cdot m$.
 We use an iterative procedure proposed in \cite{fader1992} which makes it possible to employ standard estimation commands designed for multinomial logits where all terms are linear in parameters.
 The procedure is based on a first-order Taylor series approximation of the term that is nonlinear in parameters.
 With the exponential function this is simply
@@ -226,6 +226,27 @@ The standard error then follows from \cite{fader1992} as
     SE(\hat \alpha) = \exp(\ln \alpha_*) SE(\hat \pi_*)
 \]
 because $\hat \alpha = \exp(\ln \alpha_*) = \exp(\ln \alpha_* + \hat \pi_* - 1)$ and asymptotically we only need to consider the variation in $\hat \pi_*$ (see Lemma 2 in \citealp{fader1992}).
+
+\subsection{Solution and Estimation of the Forward-Looking Model}
+\label{app:fwd}
+
+The forward-looking model adds the continuation term $\beta \, \mathrm{EV}_j(s_{it})$ to the myopic utility, where $\mathrm{EV}_j$ depends on the value function $V$ of the quality-learning problem. The state $s$ is the pair of counts $(a_{ij}, b_{ij})$ for every surgeon in the PCP's choice set, so with tens of surgeons it cannot be enumerated, and we work with a predicted value function instead. This section describes the prediction, the estimation of $\alpha$ given it, and simulation evidence on both.
+
+We write $V(s) = W(s) + L(s)$, where $W(s) = \frac{1}{1-\beta} \ln \sum_j \exp(\alpha m_j(s))$ is the value of current information and $L(s)$ is the value of new information. The function $L$ is predicted by a neural network with one hidden layer of 16 units from 17 statistics of the state: $\alpha$; the log-sum $\ln \sum_j \exp(\alpha m_j)$; the three highest expected qualities $m_j$ and the two highest posterior variances $v_j$ among the surgeons in the choice set; the number of past referrals to the surgeon with the highest expected quality, together with the largest and the mean number of past referrals; the numbers of untried and of available surgeons; and the sums over surgeons of $m_j$, $m_j^2$, $v_j$, $v_j^2$, and $m_j v_j$. These statistics do not depend on which surgeon holds which belief, so the same network applies whatever the size of the choice set, and because $\alpha$ is an input, one network serves every value of $\alpha$ that the estimation tries.
+
+The network is fit by iterating the Bellman equation on a sample of states. For each market and value of $\eta$, we take 4,000 referrals spaced evenly through the market's data, assign each its own $\alpha$ spread over the range the estimation searches, and add one successor of each (a randomly chosen available surgeon and outcome), so that the network is fit at the states where the recursion evaluates it. Starting from $L = 0$, each pass computes for every training state the value implied by one more referral, $\ln \sum_j \exp(\alpha m_j + \beta \, \mathrm{EV}_j)$ with $W + \hat L$ evaluated at the successor states, subtracts $W$, and refits the network to the result, starting from the previous pass's weights. The iteration stops when the largest change in the fitted values between passes falls below 2 percent of their standard deviation, or after 150 passes. In the simulations below the data are generated over a finite horizon, and there we instead fit one network per number of referrals remaining, by backward induction, with the same statistics and training states.
+
+Given the network, the continuation value of every alternative at every referral follows from the beliefs after a success and after a failure. We estimate $\alpha$ by profile likelihood on a grid of seven points from one half to twice the myopic estimate (from zero to 0.1 when the myopic estimate is below 0.05). At each grid point the continuation values are held fixed and the remaining parameters are estimated by maximum likelihood with an analytic gradient, and the maximum of the profile is then located between the best grid point and its neighbors to one hundredth of the grid spacing. The standard error of $\hat\alpha$ is the inverse square root of the negative second derivative of the profile log-likelihood, computed by a second difference with a step of 5 percent of $\hat\alpha$, and the standard errors of the remaining parameters come from the outer product of the referral-level scores at the estimates. A market whose profile peaks at an end of the grid is recorded as not converged.
+
+We check the estimator on data generated from the exact solution of the dynamic problem. Because familiarity, distance, and the surgeon effects enter flow utility only, surgeons are interchangeable in the learning problem and the state reduces to the multiset of the per-surgeon counts. That state can be enumerated over a horizon of 20 to 24 referrals even with 57 surgeons, since once surgeons outnumber referrals the number of states no longer grows with the choice set, and the exact value function is therefore available as the benchmark. Each simulated market has PCPs in ten distance types who refer patients in sequence with logit shocks on $\alpha m + f(e) + \pi d + \xi_j + \beta \, \mathrm{EV}_j$, with the familiarity coefficients and $\pi = -0.07$ taken from the paper's myopic estimates, $\beta = 0.95$, surgeon failure rates drawn with mean 0.09 and standard deviation 0.03 unless stated otherwise, and surgeon effects and distances drawn so that a PCP uses several surgeons over the simulated referrals. On every dataset we estimate the myopic model, the forward-looking model with the exact continuation values, and the forward-looking model with the predicted continuation values, so that a difference between the last two isolates the approximation.
+
+Table~\ref{tab:fwd-simulation} reports three designs. Panel A has five surgeons, 500 PCPs, and 20 referrals per PCP at the paper's two estimates of $\alpha$, with the problem solved over 24 referrals so that the PCP anticipates further referrals at every simulated choice. Panel B has 57 surgeons, the mean choice set in our data, with 1,000 PCPs and 16 referrals per PCP solved over 20, at the same two values of $\alpha$ and at $\alpha = 4$. Panel C varies the value of experimenting with five surgeons, taking $\alpha$ from 0.5 to 8 and the mean failure rate at 0.1 and at 0.3, where outcomes are more informative.
+
+Three results follow. First, the predicted continuation values reproduce the exact ones. The forward-looking estimates of $\alpha$ with predicted and with exact continuation values agree to within 0.001 in Panels A and B and to within 0.03 in Panel C, except at $\alpha = 8$, where the gap is 0.04 at a failure rate of 0.1 and 0.10 at a failure rate of 0.3, against sampling standard deviations of 0.29 and 0.19, and their familiarity coefficients agree to within 0.02 throughout. Second, at the values of $\alpha$ we estimate in the data (Panels A and B at 0.2 and 0.4), the myopic and forward-looking estimates coincide, because there is little to gain from experimenting. Third, where experimenting is valuable, the myopic model still recovers $\alpha$ to within 3 percent, but its familiarity coefficients absorb the value of exploration, with a mean error of $-0.21$ at $\alpha = 4$ and $-0.67$ at $\alpha = 8$ when the failure rate is 0.3, against errors below 0.03 for the forward-looking estimator.
+
+The estimates on the data use the stationary version of the solve rather than backward induction, since the PCP's problem in the model has no final referral. To check that version, we re-estimated five datasets at each of the paper's two calibrations and five at $\alpha = 4$ with a failure rate of 0.3 with both solves, the finite-horizon one over 80 referrals, by which point $0.95^{80}$ leaves less than 2 percent of the weight beyond the horizon, and the stationary one. At $\alpha = 0.2$ and $0.4$ the two give the same estimate of $\alpha$ to within 0.001 and the same familiarity coefficients. At $\alpha = 4$ the means across datasets are 4.11 and 4.10, but the two differ by up to 0.2 on individual datasets, and one of the five stationary solves reached the limit of 150 passes without meeting the convergence tolerance, so the stationary solve is less precise where the value of experimenting is large. A market whose solve reaches that limit is recorded as such in the estimation output.
+
+We also examined a version of the model in which the PCP anticipates the familiarity that a referral builds, so that familiarity, distance, and the surgeon effects enter the continuation value as well. Surgeons are then no longer interchangeable in the dynamic problem and the number of states grows with the horizon, so the exact solution is available only for a few surgeons over a short horizon, and the two estimators we tried for the full problem at the scale of our data, a predicted value function on the full per-surgeon state and a finite-dependence estimator based on conditional choice probabilities, did not settle on stable estimates. The paper therefore treats familiarity as a habit rather than as an investment, as stated in the main text.
 
 %%%
 
@@ -277,7 +298,7 @@ Second, raw and risk-adjusted specialist quality are highly correlated. We const
 
 Third, the estimated quality response is invariant to either case-mix sensitivity. Table~\ref{tab:coefficients-adj} reports the distribution of $\hat\alpha$ under two re-estimations of the choice model in Equation~\eqref{eqn:choice-mnl}. The first restricts the estimation sample to DRG 470 only, and the second swaps the risk-adjusted specialist-quality measure into the belief prior. The mean of $\hat\alpha$ moves from 0.192 in the baseline (Table~\ref{tab:coefficients}) to 0.216 when restricting to DRG 470 only, and to 0.192 with the risk-adjusted quality measure. The upper-tail percentiles are similarly stable.
 
-Because the sample is concentrated in a single elective DRG, the raw and risk-adjusted quality measures are tightly correlated, and the estimated quality response is invariant to either case-mix sensitivity, we retain the raw specialist-quality measure throughout. Even setting these results aside, the structural model would not easily accommodate a continuous risk-adjusted signal. The beta-binomial belief-updating framework presumes binary outcomes, and the path to a comparable model that admits continuous signals (e.g., normal-normal updating with a corresponding Gittins index) is unclear.
+Because the sample is concentrated in a single elective DRG, the raw and risk-adjusted quality measures are tightly correlated, and the estimated quality response is invariant to either case-mix sensitivity, we retain the raw specialist-quality measure throughout. Even setting these results aside, the structural model would not easily accommodate a continuous risk-adjusted signal. The beta-binomial belief-updating framework presumes binary outcomes, and the path to a comparable model that admits continuous signals (e.g., normal-normal updating) is unclear.
 
 
 %%% E. COUNTERFACTUAL ROBUSTNESS
@@ -344,6 +365,21 @@ As a diagnostic on the direction of these reallocations, we also examine how the
 \end{tabular}
 }
 \label{tab:first-stage}
+\end{minipage}
+\end{table}
+
+\clearpage
+\begin{table}[h!]
+\centering
+\footnotesize
+\begin{minipage}[h]{6in}
+\caption[Simulation Evidence on the Forward-Looking Estimator]{\textbf{Simulation Evidence on the Forward-Looking Estimator}\footnote{Each row summarizes the datasets of one simulation design, generated from the exact solution of the dynamic problem as described in Section~\ref{app:fwd}. ``Myopic'' is the myopic model; ``Exact DP'' is the forward-looking model with continuation values from the exact solution; ``Fitted DP'' is the forward-looking model with the predicted value function used on the data. Columns 3 to 5 report the mean of $\hat\alpha$ across datasets with its standard deviation in parentheses. ``Familiarity error'' is the mean deviation of the estimated familiarity coefficients from their true values over the bins present in the data. Panels A and B use the paper's failure rate of 0.09.}}
+\centerline{%
+    \begin{tabular}{lrrrrrr}
+        \input{results/tables/FWD_Simulation.tex}
+    \end{tabular}
+}
+\label{tab:fwd-simulation}
 \end{minipage}
 \end{table}
 

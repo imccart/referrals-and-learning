@@ -1,28 +1,13 @@
-## The forward-looking estimator: a conditional logit of the referral on the
-## quality belief, familiarity, distance, and the surgeon effects, with the
-## continuation value of the quality-learning problem solved by fitted value
-## iteration and alpha profiled. Shared by A7_fwd-estimation.R (the data) and
-## analysis/simulation/forward-looking/ (the simulation that validates it
-## against the exact solution). A dataset is a list sim with n and k (referral
-## by alternative counts of the pair's patients and successes), dist, choice
-## (the chosen column), J, kappa (one entry per familiarity bin), fam_form,
-## rho, eta, beta, n_solve (referrals the problem is solved over, Inf for the
-## stationary problem), t_made (referrals made so far), and optionally avail,
-## a logical matrix of the alternatives open to each row; NULL means every
-## alternative. Unavailable alternatives have zero counts, drop out of every
-## log-sum, sum, and order statistic, get utility -Inf in the logit, and get
-## no continuation value.
+## Forward-looking estimator: conditional logit with a fitted-DP continuation, alpha profiled. Used by A7 and the simulations.
 
 ## Familiarity --------------------------------------------------------------
 
-## bins 1, 2, 3, 4, 5, [6,7], [8,10], [11,15], 16+ in the pair's referral count
+## familiarity bins: 1, 2, 3, 4, 5, 6-7, 8-10, 11-15, 16+
 fam_bin <- function(n) {
   b <- findInterval(n, c(1, 2, 3, 4, 5, 6, 8, 11, 16))
   if (is.matrix(n)) matrix(b, nrow(n)) else b
 }
-## familiarity enters utility as kappa times a design in the referral count:
-## "bins", one indicator per bin above (the paper's form), or "log", a single
-## coefficient on log(1 + n), the paper's earlier form
+## familiarity term: bins (paper) or log(1 + n)
 fam_design <- function(n, form = "bins") {
   if (form == "log") return(list(log(1 + n)))
   b <- fam_bin(n)
@@ -51,16 +36,12 @@ clogit_ll <- function(V, choice) {
 
 belief_mean <- function(sim) (sim$rho * sim$eta + sim$k) / (sim$eta + sim$n)
 
-## familiarity, distance, and the surgeon effects; xi has J - 1 entries, the
-## first surgeon being the reference
+## static utility; xi[1] is the reference
 static_utility <- function(sim, kappa, pi, xi) {
   fam_term(sim$n, kappa, sim$fam_form) + pi * sim$dist + matrix(c(0, xi), nrow(sim$n), sim$J, byrow = TRUE)
 }
 
-## conditional logit of the choice on a belief term X (coefficient alpha,
-## when fit_alpha) and the static terms, with an optional offset. The
-## gradient is analytic: each parameter's score is the sum over rows and
-## surgeons of (chosen - probability) times that parameter's regressor
+## conditional logit with analytic gradient
 fit_clogit <- function(X, sim, offset = 0, fit_alpha = TRUE, start = NULL) {
   nb <- length(sim$kappa)
   J <- sim$J
@@ -92,10 +73,7 @@ fit_myopic <- function(sim) fit_clogit(belief_mean(sim), sim)
 
 ## Profile likelihood over alpha ----------------------------------------------
 
-## ev_at(alpha) returns one continuation matrix per alpha in the vector. A
-## grid brackets the maximum and optimize() refines it between the neighbors
-## of the best grid point, to a hundredth of the grid spacing. edge is 1 when
-## the best grid point is the first or last
+## profile likelihood over alpha: grid, then optimize() around the best point
 profile_alpha <- function(sim, alpha_grid, start, ev_at) {
   m <- belief_mean(sim)
   profile <- function(alpha) {
@@ -116,16 +94,7 @@ profile_alpha <- function(sim, alpha_grid, start, ev_at) {
 }
 
 ## Fitted value iteration ------------------------------------------------------
-##
-## The value of a state with r referrals to go is the frozen-belief value,
-## exact, plus the value of learning, fitted by a network on features of the
-## state and on alpha, so that one solve serves every alpha the profile tries.
-## With a finite horizon, backward induction runs over referrals to go on a
-## sample of observed states, each assigned its own alpha, with each step's
-## fit supplying the successor values for the next. With n_solve = Inf the
-## problem is stationary (the paper's, beta = 0.95 for ever): one network is
-## refit from its own successor values until the fitted learning value stops
-## changing.
+## value = value of current information + fitted value of new information
 
 beliefs <- function(n, k, rho, eta) {
   m <- (rho * eta + k) / (eta + n)
@@ -138,15 +107,10 @@ lse_rows <- function(V, avail = NULL) {
   vmax + log(rowSums(exp(V - vmax)))
 }
 
-## what the state is worth if beliefs never changed: the log-sum of alpha
-## times the belief means at each of the r referrals left (for ever when r is
-## Inf); alpha is one value per row
-frozen_value <- function(m, alpha, r, beta, avail = NULL) lse_rows(alpha * m, avail) * (1 - beta^r) / (1 - beta)
+## value of current information over r referrals to go
+current_info_value <- function(m, alpha, r, beta, avail = NULL) lse_rows(alpha * m, avail) * (1 - beta^r) / (1 - beta)
 
-## summaries that do not depend on which surgeon holds which belief: the
-## top belief means and posterior variances, the counts behind them, their
-## sums, the number of untried and of available surgeons, and alpha. An order
-## statistic that does not exist (fewer available surgeons than its rank) is 0
+## surgeon-order-free summaries of the state
 state_features <- function(m, n, v, alpha, avail = NULL) {
   J <- ncol(m)
   if (is.null(avail)) avail <- matrix(TRUE, nrow(m), J)
@@ -175,8 +139,7 @@ state_features <- function(m, n, v, alpha, avail = NULL) {
         mv = rowSums(m * v * avail))
 }
 
-## single hidden layer on standardized features; constant features dropped;
-## Wts warm-starts the weights from an earlier fit on the same features
+## one-hidden-layer network; Wts warm-starts
 fit_net <- function(X, y, size = 16, decay = 1e-3, maxit = 200, Wts = NULL) {
   keep <- colSds(X) > 0
   X <- X[, keep, drop = FALSE]
@@ -193,16 +156,13 @@ fit_net <- function(X, y, size = 16, decay = 1e-3, maxit = 200, Wts = NULL) {
        rmse = sqrt(mean((as.vector(predict(net, scale(X, mu, s))) * y_s + y_mu - y)^2)), sd_y = sd(y))
 }
 
-## the learning part of the value; zero before any fit exists
+## fitted value of new information; zero before the first fit
 predict_net <- function(fit, X) {
   if (is.null(fit)) return(rep(0, nrow(X)))
   as.vector(predict(fit$net, scale(X[, fit$keep, drop = FALSE], fit$mu, fit$s))) * fit$y_s + fit$y_mu
 }
 
-## expected value at each available surgeon's successor state, success or
-## failure weighted by the belief, with r referrals to go after the referral:
-## the frozen part plus the fitted learning part, or zero when r is 0. All
-## successors of all rows are stacked into one matrix per outcome
+## expected continuation value of each available surgeon
 successor_ev <- function(n, k, alpha, rho, eta, beta, r, fit, avail = NULL) {
   N <- nrow(n)
   J <- ncol(n)
@@ -223,7 +183,7 @@ successor_ev <- function(n, k, alpha, rho, eta, beta, r, fit, avail = NULL) {
   av <- if (is.null(avail)) NULL else avail[rows, , drop = FALSE]
   value <- function(nn, kk) {
     b <- beliefs(nn, kk, rho, eta)
-    frozen_value(b$m, a, r, beta, av) + predict_net(fit, state_features(b$m, nn, b$v, a, av))
+    current_info_value(b$m, a, r, beta, av) + predict_net(fit, state_features(b$m, nn, b$v, a, av))
   }
   Vf <- value(n1, k1)
   k1[at] <- k1[at] + 1L
@@ -233,15 +193,7 @@ successor_ev <- function(n, k, alpha, rho, eta, beta, r, fit, avail = NULL) {
   ev
 }
 
-## on the training states, each with its own alpha spread over the range the
-## profile will search. Finite horizon: backward induction, fits[[r]]
-## predicting the learning part with r referrals to go. Stationary (n_solve
-## Inf): one fit, refit from its own successor values, warm-started, until the
-## learning values change by less than tol of their spread or max_iter passes;
-## the training set then also holds one successor of each state (a random
-## available alternative and outcome), so the network is fit where the
-## recursion evaluates it, which keeps the iteration from drifting. rmse and
-## sd_L record each fit
+## solve: backward induction (finite) or iterate to convergence (n_solve = Inf)
 solve_fitted <- function(n, k, alpha_range, rho, eta, beta, n_solve, size = 16, avail = NULL, tol = 0.02, max_iter = 150, cells = 2e7) {
   N <- nrow(n)
   ## successor values in batches of rows, as in fitted_ev
@@ -272,7 +224,7 @@ solve_fitted <- function(n, k, alpha_range, rho, eta, beta, n_solve, size = 16, 
     fits <- vector("list", n_solve)
     for (r in seq_len(n_solve)) {
       ev <- successor_batched(r - 1, if (r > 1) fits[[r - 1]] else NULL)
-      L <- lse_rows(alpha * b$m + beta * ev, avail) - frozen_value(b$m, alpha, r, beta, avail)
+      L <- lse_rows(alpha * b$m + beta * ev, avail) - current_info_value(b$m, alpha, r, beta, avail)
       fits[[r]] <- fit_net(X, L, size = size)
     }
     iterations <- n_solve
@@ -282,7 +234,7 @@ solve_fitted <- function(n, k, alpha_range, rho, eta, beta, n_solve, size = 16, 
     L_old <- 0
     for (iterations in seq_len(max_iter)) {
       ev <- successor_batched(Inf, fit)
-      L <- lse_rows(alpha * b$m + beta * ev, avail) - frozen_value(b$m, alpha, Inf, beta, avail)
+      L <- lse_rows(alpha * b$m + beta * ev, avail) - current_info_value(b$m, alpha, Inf, beta, avail)
       fit <- fit_net(X, L, size = size, Wts = if (is.null(fit)) NULL else fit$net$wts)
       change <- max(abs(L - L_old)) / max(sd(L), 1e-8)
       L_old <- L
@@ -295,10 +247,7 @@ solve_fitted <- function(n, k, alpha_range, rho, eta, beta, n_solve, size = 16, 
        rmse = sapply(fits, `[[`, "rmse"), sd_L = sapply(fits, `[[`, "sd_y"))
 }
 
-## continuation value of each surgeon at each row at one alpha, by the row's
-## referrals to go (all rows at once when the problem is stationary), in
-## batches of rows so that each stacked successor matrix (rows x J by J)
-## holds at most `cells` entries
+## continuation values at one alpha, in batches
 fitted_ev <- function(sol, n, k, t_made, alpha, avail = NULL, cells = 2e7) {
   batch <- max(1, floor(cells / ncol(n)^2))
   R <- if (is.finite(sol$n_solve)) sol$n_solve - t_made - 1 else rep(Inf, nrow(n))
@@ -316,8 +265,7 @@ fitted_ev <- function(sol, n, k, t_made, alpha, avail = NULL, cells = 2e7) {
 
 ## Estimator -----------------------------------------------------------------
 
-## one solve over the profile's alpha range on an evenly spaced sample of the
-## dataset's own rows, then the profile evaluates it at each alpha
+## solve once over the alpha range, then profile
 fit_fitted <- function(sim, alpha_grid, start, size = 16, n_train = 2000) {
   rows <- round(seq(1, nrow(sim$n), length.out = min(n_train, nrow(sim$n))))
   sol <- solve_fitted(sim$n[rows, , drop = FALSE], sim$k[rows, , drop = FALSE], range(alpha_grid),

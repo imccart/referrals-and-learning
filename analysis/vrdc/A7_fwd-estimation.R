@@ -68,7 +68,7 @@ market_data <- function(d, eta) {
 ## at the estimates
 estimate_market <- function(sim) {
   myopic <- fit_clogit(belief_mean(sim), sim)
-  alpha_grid <- max(myopic$alpha, 0.05) * seq(0.5, 2, length.out = 7)
+  alpha_grid <- if (myopic$alpha < 0.05) seq(0, 0.1, length.out = 7) else myopic$alpha * seq(0.5, 2, length.out = 7)
   fit <- fit_fitted(sim, alpha_grid, myopic, n_train = 4000)
   m <- belief_mean(sim)
   ev_at <- function(a) fitted_ev(fit$sol, sim$n, sim$k, sim$t_made, a, sim$avail)
