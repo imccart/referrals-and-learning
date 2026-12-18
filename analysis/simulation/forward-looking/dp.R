@@ -55,12 +55,8 @@ enumerate_states <- function(n_t, blocks) {
        layers = layers, classes = classes)
 }
 
-## V[[t]] is the value at each state of layer t, one column per alpha. The
-## problem is learning about quality with logit shocks and nothing else:
-## familiarity, distance, and fixed effects are flow utility in the choice and
-## do not enter the continuation value, so surgeons are interchangeable here
-## and the enumeration is one block
-solve_dp <- function(enum, alpha, rho, eta, beta) {
+## V[[t]] is the value at each state of layer t, one column per alpha; static (distance plus fixed effect, one per block) and kappa (familiarity) put the full utility in V
+solve_dp <- function(enum, alpha, rho, eta, beta, static = NULL, kappa = NULL, fam_form = "bins") {
   base <- enum$n_t + 2
   V <- vector("list", enum$n_t + 1)
   V[[enum$n_t + 1]] <- matrix(0, nrow(enum$layers[[enum$n_t + 1]]$states), length(alpha))
@@ -70,6 +66,8 @@ solve_dp <- function(enum, alpha, rho, eta, beta) {
     m <- (rho * eta + cl$code %% base) / (eta + n)
     EV <- m * V[[t + 1]][cl$succ_s, , drop = FALSE] + (1 - m) * V[[t + 1]][cl$succ_f, , drop = FALSE]
     v <- outer(m, alpha) + beta * EV
+    if (!is.null(kappa)) v <- v + fam_term(n, kappa, fam_form)
+    if (!is.null(static)) v <- v + static[cl$block]
     ## log-sum-exp shifted by each state's own maximum so no state underflows
     smax <- v[match(seq_len(nrow(enum$layers[[t]]$states)), cl$state), , drop = FALSE]
     pos <- sequence(rle(cl$state)$lengths)

@@ -127,24 +127,32 @@ for (i in 1:457) {
     t0 <- Sys.time()
     set.seed(1000 * i + eta)
     sim <- market_data(d, eta)
+    gc(reset = TRUE)
     est <- tryCatch(estimate_market(sim), error = function(e) e)
+    peak_mb <- sum(gc()[, 6])
     if (inherits(est, "error")) {
       convergence[[length(convergence) + 1]] <- tibble(hrr = i, eta = eta, cases = length(sim$cases), surgeons = sim$surgeons, pcps = sim$pcps,
-                                                      rc = 1, converged = 0, scale_iter = NA_real_, scale_converged = NA_real_, attempt = 1)
+                                                      rc = 1, converged = 0, scale_iter = NA_real_, scale_converged = NA_real_, attempt = 1, peak_mb = peak_mb)
       cat(sprintf("HRR %d eta %d: failed (%s)\n", i, eta, conditionMessage(est)))
+      rm(sim, est)
+      gc()
       next
     }
     blocks[[length(blocks) + 1]] <- coef_block(est, sim)
     convergence[[length(convergence) + 1]] <- tibble(hrr = i, eta = eta, cases = length(sim$cases), surgeons = sim$surgeons, pcps = sim$pcps,
                                                     rc = 0, converged = as.numeric(est$edge == 0), scale_iter = est$passes,
-                                                    scale_converged = as.numeric(est$solve_converged), attempt = 1)
+                                                    scale_converged = as.numeric(est$solve_converged), attempt = 1, peak_mb = peak_mb)
     write_dta(tibble(referral = sim$referral, ll_case = est$ll_case), file.path(temp_path, sprintf("temp_ll_FWD_%d_%d.dta", i, eta)))
     at <- which(sim$avail, arr.ind = TRUE)
     write_dta(tibble(hrr = i, casevar = sim$cases[at[, 1]], Specialist_ID = as.numeric(sub("-[ab]$", "", sim$alts[at[, 2]])), ev = est$ev[at]),
               file.path(temp_path, sprintf("EV_FWD_%d_%d.dta", i, eta)))
     cat(sprintf("HRR %d eta %d: alpha %.3f (myopic %.3f), %d solve passes, %.1f min\n",
                 i, eta, est$alpha, est$myopic_alpha, est$passes, as.numeric(Sys.time() - t0, units = "mins")))
+    rm(sim, est)
+    gc()
   }
   write_dta(bind_rows(blocks), coef_file)
   write_csv(bind_rows(convergence), convergence_file, na = "")
+  rm(d)
+  gc()
 }

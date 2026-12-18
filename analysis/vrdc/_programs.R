@@ -76,10 +76,10 @@ fit_myopic <- function(sim) fit_clogit(belief_mean(sim), sim)
 ## profile likelihood over alpha: grid, then optimize() around the best point
 profile_alpha <- function(sim, alpha_grid, start, ev_at) {
   m <- belief_mean(sim)
+  ## one alpha at a time, so only one continuation-value matrix is held
   profile <- function(alpha) {
-    ev <- ev_at(alpha)
-    lapply(seq_along(alpha), function(a) {
-      fit_clogit(NULL, sim, offset = alpha[a] * m + sim$beta * ev[[a]], fit_alpha = FALSE,
+    lapply(alpha, function(a) {
+      fit_clogit(NULL, sim, offset = a * m + sim$beta * ev_at(a)[[1]], fit_alpha = FALSE,
                  start = c(start$kappa, start$pi, start$xi))
     })
   }
